@@ -1,0 +1,12 @@
+{
+  "name": "흰둥이 다이어리",
+  "short_name": "흰둥이 다이어리",
+  "description": "하늘색과 흰둥이가 함께하는 힐링 일정관리 다이어리",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#EAF6FC",
+  "theme_color": "#6EC3E8",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

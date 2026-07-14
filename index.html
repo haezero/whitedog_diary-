@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>흰둥이 다이어리</title>
+<meta name="theme-color" content="#6EC3E8" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="흰둥이 다이어리" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" type="image/svg+xml" href="icon.svg" />
+<link rel="apple-touch-icon" href="icon.svg" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    background: linear-gradient(180deg, #EAF6FC 0%, #FBFEFF 220px);
+    color: #33495C;
+  }
+  #root { max-width: 720px; margin: 0 auto; padding: 24px 16px 60px; }
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    background: #fff;
+    border: 1px solid #CFE3EE;
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #33495C;
+  }
+  button:hover { background: #EAF6FC; }
+  input, select, textarea {
+    font-family: inherit;
+    font-size: 14px;
+    padding: 6px 8px;
+    border: 1px solid #CFE3EE;
+    border-radius: 10px;
+    background: #fff;
+    color: #33495C;
+  }
+  input:focus, select:focus, button:focus, textarea:focus { outline: 2px solid #6EC3E8; outline-offset: 1px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const { useState, useEffect, useRef } = React;
+const e = React.createElement;
+
+/* ---------- 상수 (하늘색+흰색 힐링 다이어리 팔레트) ---------- */
+const ACCENT = "#4FA8D8";
+const ACCENT_LIGHT = "#E3F4FC";
+const CATEGORIES = [
+  { key: "대학원", dot: "#9B8FD9" },
+  { key: "듀티", dot: "#2E9BB0" },
+  { key: "약속", dot: "#F2A488" },
+  { key: "개인일정", dot: "#6FC2A0" }
+];
+function catInfo(key) { return CATEGORIES.find(c => c.key === key) || CATEGORIES[3]; }
+
+const SKY = { bg: "#AEDCF2", text: "#0B4C6E" };
+const DUTY_TYPES = [
+  { key: "D", label: "D", bg: "#FCDCA0", text: "#7A4E12" },
+  { key: "E", label: "E", bg: "#F5BBA4", text: "#7A3418" },
+  { key: "N", label: "N", bg: "#C7C2F0", text: "#3D3878" },
+  { key: "중간번", label: "중", bg: "#F3B9CE", text: "#7A2F4C" },
+  { key: "off", label: "off", bg: SKY.bg, text: SKY.text },
+  { key: "휴가", label: "휴가", bg: SKY.bg, text: SKY.text },
+  { key: "생휴", label: "생휴", bg: SKY.bg, text: SKY.text },
+  { key: "수면", label: "수면", bg: SKY.bg, text: SKY.text }
+];
+function dutyInfo(key) { return DUTY_TYPES.find(d => d.key === key); }
+function hexToRgba(hex, alpha) {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+}
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const WEEK_ORDINALS = ["첫째주", "둘째주", "셋째주", "넷째주", "다섯째주", "여섯째주"];
+
+function fmt(y, m, d) {
+  return y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+}
+function sortedList(list) {
+  return [...list].sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+}
+function todayKey() {
+  const t = new Date();
+  return fmt(t.getFullYear(), t.getMonth(), t.getDate());
+}
+
+const STORAGE_KEY = "schedule-app-events-v1";
+function loadEvents() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error("불러오기 실패:", err);
+    return {};
+  }
+}
+function saveEvents(events) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  } catch (err) {
+    console.error("저장 실패:", err);
+  }
+}
+
+const MEMO_STORAGE_KEY = "schedule-app-memos-v1";
+function loadMemos() {
+  try {
+    const raw = localStorage.getItem(MEMO_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error("메모 불러오기 실패:", err);
+    return {};
+  }
+}
+function saveMemos(memos) {
+  try {
+    localStorage.setItem(MEMO_STORAGE_KEY, JSON.stringify(memos));
+  } catch (err) {
+    console.error("메모 저장 실패:", err);
+  }
+}
+
+const INSIGHT_STORAGE_KEY = "schedule-app-insights-v1";
+function loadInsights() {
+  try {
+    const raw = localStorage.getItem(INSIGHT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error("깨달음 불러오기 실패:", err);
+    return {};
+  }
+}
+function saveInsights(insights) {
+  try {
+    localStorage.setItem(INSIGHT_STORAGE_KEY, JSON.stringify(insights));
+  } catch (err) {
+    console.error("깨달음 저장 실패:", err);
+  }
+}
+
+const DAY_TODOS_STORAGE_KEY = "schedule-app-day-todos-v1";
+function loadDayTodos() {
+  try {
+    const raw = localStorage.getItem(DAY_TODOS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error("할일 불러오기 실패:", err);
+    return {};
+  }
+}
+function saveDayTodos(todos) {
+  try {
+    localStorage.setItem(DAY_TODOS_STORAGE_KEY, JSON.stringify(todos));
+  } catch (err) {
+    console.error("할일 저장 실패:", err);
+  }
+}
+
+const WEEK_GOALS_STORAGE_KEY = "schedule-app-week-goals-v1";
+function loadWeekGoals() {
+  try {
+    const raw = localStorage.getItem(WEEK_GOALS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    console.error("주간 목표 불러오기 실패:", err);
+    return {};
+  }
+}
+function saveWeekGoals(goals) {
+  try {
+    localStorage.setItem(WEEK_GOALS_STORAGE_KEY, JSON.stringify(goals));
+  } catch (err) {
+    console.error("주간 목표 저장 실패:", err);
+  }
+}
+
+const RANGE_STORAGE_KEY = "schedule-app-ranges-v1";
+function loadRanges() {
+  try {
+    const raw = localStorage.getItem(RANGE_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (err) {
+    console.error("여러 날 일정 불러오기 실패:", err);
+    return [];
+  }
+}
+function saveRanges(ranges) {
+  try {
+    localStorage.setItem(RANGE_STORAGE_KEY, JSON.stringify(ranges));
+  } catch (err) {
+    console.error("여러 날 일정 저장 실패:", err);
+  }
+}
+
+/* 백업 내보내기/가져오기에서 다루는 전체 데이터 키 목록 */
+const ALL_STORAGE_KEYS = [STORAGE_KEY, MEMO_STORAGE_KEY, INSIGHT_STORAGE_KEY, DAY_TODOS_STORAGE_KEY, WEEK_GOALS_STORAGE_KEY, RANGE_STORAGE_KEY];
+
+/* ---------- 흰둥이 마스코트 ---------- */
+const DOG_SVG = '<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">'
+  + '<ellipse cx="28" cy="40" rx="16" ry="20" fill="#FDFEFF" stroke="#BFDCEA" stroke-width="2.5" transform="rotate(-25 28 40)"/>'
+  + '<ellipse cx="92" cy="40" rx="16" ry="20" fill="#FDFEFF" stroke="#BFDCEA" stroke-width="2.5" transform="rotate(25 92 40)"/>'
+  + '<circle cx="60" cy="60" r="38" fill="#FFFFFF" stroke="#BFDCEA" stroke-width="2.5"/>'
+  + '<ellipse cx="38" cy="70" rx="9" ry="6" fill="#FBD3D9"/>'
+  + '<ellipse cx="82" cy="70" rx="9" ry="6" fill="#FBD3D9"/>'
+  + '<circle cx="46" cy="56" r="3.6" fill="#33495C"/>'
+  + '<circle cx="74" cy="56" r="3.6" fill="#33495C"/>'
+  + '<ellipse cx="60" cy="68" rx="5" ry="3.6" fill="#33495C"/>'
+  + '<path d="M60 71 Q60 76 54 77 M60 71 Q60 76 66 77" stroke="#33495C" stroke-width="2" fill="none" stroke-linecap="round"/>'
+  + '<path d="M30 84 Q60 98 90 84 L84 102 Q60 110 36 102 Z" fill="#6FC8EA" stroke="#4FA8D8" stroke-width="1.5"/>'
+  + '</svg>';
+function DogMascot({ size }) {
+  return e("div", { style: { width: size || 56, height: size || 56, flexShrink: 0 }, dangerouslySetInnerHTML: { __html: DOG_SVG } });
+}
+function EmptyState({ text }) {
+  return e("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", padding: "16px 0" } },
+    e(DogMascot, { size: 56 }),
+    e("p", { style: { color: "#9FBBCC", fontSize: "13px" } }, text)
+  );
+}
+
+/* ---------- 공통 컴포넌트 ---------- */
+function MonthNav({ year, month, setYear, setMonth, suffix }) {
+  function prevMonth() { if (month === 0) { setYear(year - 1); setMonth(11); } else setMonth(month - 1); }
+  function nextMonth() { if (month === 11) { setYear(year + 1); setMonth(0); } else setMonth(month + 1); }
+  return e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" } },
+    e("button", { onClick: prevMonth, "aria-label": "이전 달" }, "‹"),
+    e("span", { style: { fontWeight: 600, fontSize: "16px" } }, year + "년 " + (month + 1) + "월" + (suffix ? " " + suffix : "")),
+    e("button", { onClick: nextMonth, "aria-label": "다음 달" }, "›")
+  );
+}
+function EventBadge({ ev }) {
+  const dInfo = ev.duty ? dutyInfo(ev.duty) : null;
+  if (dInfo) {
+    return e("span", { style: { fontSize: "11px", fontWeight: 600, borderRadius: "3px", padding: "2px 6px", background: dInfo.bg, color: dInfo.text, flexShrink: 0 } }, dInfo.label);
+  }
+  const info = catInfo(ev.category);
+  return e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: info.dot, flexShrink: 0 } });
+}
+/* 월의 날짜 그리드를 7일 단위 주(week) 배열로 변환 (앞뒤는 null로 채움) */
+function buildWeeks(year, month) {
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < firstDay; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+
+/* ---------- 달력 탭 ---------- */
+function CalendarTab({ events, setEvents, ranges, setRanges, year, month, setYear, setMonth }) {
+  const [selected, setSelected] = useState(todayKey());
+  const [editingId, setEditingId] = useState(null);
+  const [text, setText] = useState("");
+  const [time, setTime] = useState("");
+  const [category, setCategory] = useState(CATEGORIES[0].key);
+  const [duty, setDuty] = useState(DUTY_TYPES[0].key);
+  const [multiDay, setMultiDay] = useState(false);
+  const [endDate, setEndDate] = useState("");
+
+  useEffect(() => { cancelEdit(); }, [selected]);
+
+  const cells = buildWeeks(year, month).flat();
+
+  function resetForm() {
+    setText(""); setTime(""); setCategory(CATEGORIES[0].key); setDuty(DUTY_TYPES[0].key);
+    setMultiDay(false); setEndDate("");
+  }
+  function cancelEdit() {
+    setEditingId(null);
+    resetForm();
+  }
+  function startEdit(ev) {
+    setEditingId(ev.id);
+    setCategory(ev.category);
+    setDuty(ev.duty || DUTY_TYPES[0].key);
+    setTime(ev.time || "");
+    setText(ev.text || "");
+  }
+  function saveEvent() {
+    if (category === "듀티") { if (!duty) return; }
+    else if (!text.trim()) return;
+
+    if (!editingId && multiDay && category !== "듀티") {
+      if (!endDate || endDate < selected) return;
+      setRanges([...ranges, { id: Date.now(), category, text: text.trim(), start: selected, end: endDate }]);
+      resetForm();
+      return;
+    }
+
+    const list = events[selected] || [];
+    if (editingId) {
+      const updated = list.map(ev => {
+        if (ev.id !== editingId) return ev;
+        const next = { id: ev.id, category, time };
+        if (category === "듀티") { next.duty = duty; next.text = text.trim() || dutyInfo(duty).key; }
+        else { next.text = text; }
+        return next;
+      });
+      setEvents({ ...events, [selected]: updated });
+      setEditingId(null);
+    } else {
+      const newEv = { id: Date.now(), category, time };
+      if (category === "듀티") { newEv.duty = duty; newEv.text = text.trim() || dutyInfo(duty).key; }
+      else { newEv.text = text; }
+      setEvents({ ...events, [selected]: [...list, newEv] });
+    }
+    resetForm();
+  }
+  function removeEvent(dateKey, id) {
+    setEvents({ ...events, [dateKey]: events[dateKey].filter(ev => ev.id !== id) });
+    if (editingId === id) cancelEdit();
+  }
+  function removeRange(id) {
+    setRanges(ranges.filter(r => r.id !== id));
+  }
+
+  const selectedList = sortedList(events[selected] || []);
+  const MAX_PREVIEW = 3;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const monthStart = fmt(year, month, 1);
+  const monthEnd = fmt(year, month, daysInMonth);
+  const monthRanges = ranges.filter(r => r.start <= monthEnd && r.end >= monthStart);
+
+  return e("div", null,
+    e(MonthNav, { year, month, setYear, setMonth }),
+    e("div", { style: { display: "flex", gap: "12px", marginBottom: "12px", flexWrap: "wrap" } },
+      CATEGORIES.map(c => e("div", { key: c.key, style: { display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "#6B8CA3" } },
+        e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: c.dot, display: "inline-block" } }),
+        c.key
+      ))
+    ),
+    e("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "4px", marginBottom: "4px" } },
+      WEEKDAYS.map(w => e("div", { key: w, style: { textAlign: "center", fontSize: "12px", color: "#9FBBCC", padding: "4px 0" } }, w))
+    ),
+    e("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "4px", marginBottom: "20px" } },
+      cells.map((d, idx) => {
+        if (d === null) return e("div", { key: idx });
+        const key = fmt(year, month, d);
+        const list = sortedList(events[key] || []);
+        const dutyEvent = list.find(ev => ev.category === "듀티" && ev.duty);
+        const otherList = list.filter(ev => ev !== dutyEvent);
+        const dayRanges = ranges.filter(r => r.start <= key && key <= r.end);
+        const isSelected = key === selected;
+        const isToday = key === todayKey();
+        return e("button", {
+          key: idx,
+          onClick: () => setSelected(key),
+          style: {
+            minHeight: "72px", display: "flex", flexDirection: "column",
+            alignItems: "flex-start", justifyContent: "flex-start", gap: "2px",
+            borderRadius: "6px",
+            border: isSelected ? "2px solid #4FA8D8" : "1px solid #D9EAF3",
+            background: isSelected ? "#E3F4FC" : "#fff",
+            padding: "4px", overflow: "hidden"
+          }
+        },
+          e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" } },
+            e("span", { style: { fontSize: "12px", fontWeight: isToday ? 600 : 400 } }, d),
+            dutyEvent ? e("span", {
+              style: { fontSize: "10px", fontWeight: 600, borderRadius: "3px", padding: "1px 4px", background: dutyInfo(dutyEvent.duty).bg, color: dutyInfo(dutyEvent.duty).text }
+            }, dutyInfo(dutyEvent.duty).label) : null
+          ),
+          dayRanges.map(r => {
+            const info = catInfo(r.category);
+            const isStart = r.start === key;
+            return e("div", {
+              key: "r" + r.id,
+              style: {
+                height: "12px", borderRadius: "3px", width: "100%", marginTop: "1px",
+                display: "flex", alignItems: "center", overflow: "hidden",
+                background: hexToRgba(info.dot, 0.3)
+              }
+            },
+              isStart ? e("span", { style: { fontSize: "9px", color: "#33495C", marginLeft: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, r.text) : null
+            );
+          }),
+          otherList.slice(0, MAX_PREVIEW).map(ev => {
+            const info = catInfo(ev.category);
+            return e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "3px", fontSize: "11px", color: "#4F7B98", width: "100%", whiteSpace: "nowrap", overflow: "hidden" } },
+              e("span", { style: { width: "6px", height: "6px", borderRadius: "50%", background: info.dot, flexShrink: 0 } }),
+              e("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, (ev.time ? ev.time + " " : "") + ev.text)
+            );
+          }),
+          otherList.length > MAX_PREVIEW ? e("span", { style: { fontSize: "11px", color: "#9FBBCC" } }, "+" + (otherList.length - MAX_PREVIEW)) : null
+        );
+      })
+    ),
+    monthRanges.length > 0 ? e("div", { style: { marginBottom: "20px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px" } }, "여러 날 일정"),
+      e("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+        monthRanges.map(r => {
+          const info = catInfo(r.category);
+          return e("div", { key: r.id, style: { display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", border: "1px solid #D9EAF3", borderRadius: "6px", background: "#fff" } },
+            e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: info.dot, flexShrink: 0 } }),
+            e("span", { style: { fontSize: "12px", color: "#6B8CA3", minWidth: "56px" } }, r.category),
+            e("span", { style: { flex: 1, fontSize: "14px" } }, r.text + " (" + r.start + " ~ " + r.end + ")"),
+            e("button", { onClick: () => removeRange(r.id), "aria-label": "삭제" }, "삭제")
+          );
+        })
+      )
+    ) : null,
+    e("div", { style: { borderTop: "1px solid #D9EAF3", paddingTop: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px" } }, selected + " 일정"),
+      editingId ? e("p", { style: { fontSize: "12px", color: "#4FA8D8", marginBottom: "8px" } }, "일정 수정 중") : null,
+      !editingId && category !== "듀티" ? e("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px", flexWrap: "wrap" } },
+        e("label", { style: { display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "#6B8CA3" } },
+          e("input", { type: "checkbox", checked: multiDay, onChange: ev => setMultiDay(ev.target.checked), style: { width: "14px", height: "14px", padding: 0, accentColor: "#4FA8D8" } }),
+          "여러 날 일정"
+        ),
+        multiDay ? e("div", { style: { display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#6B8CA3" } },
+          e("span", null, selected + " ~"),
+          e("input", { type: "date", value: endDate, min: selected, onChange: ev => setEndDate(ev.target.value), style: { width: "150px" } })
+        ) : null
+      ) : null,
+      e("div", { style: { display: "flex", gap: "8px", marginBottom: "8px", flexWrap: "wrap" } },
+        e("select", { value: category, onChange: ev => { setCategory(ev.target.value); if (ev.target.value === "듀티") setMultiDay(false); }, style: { width: "110px" } },
+          CATEGORIES.map(c => e("option", { key: c.key, value: c.key }, c.key))),
+        category === "듀티" ? e("select", { value: duty, onChange: ev => setDuty(ev.target.value), style: { width: "100px" } },
+          DUTY_TYPES.map(dt => e("option", { key: dt.key, value: dt.key }, dt.key))) : null,
+        !multiDay ? e("input", { type: "time", value: time, onChange: ev => setTime(ev.target.value), style: { width: "110px" } }) : null,
+        e("input", {
+          type: "text", placeholder: category === "듀티" ? "메모 (선택)" : "일정 입력", value: text,
+          onChange: ev => setText(ev.target.value),
+          onKeyDown: ev => { if (ev.key === "Enter") saveEvent(); },
+          style: { flex: 1, minWidth: "120px" }
+        }),
+        e("button", { onClick: saveEvent }, editingId ? "수정 완료" : "+ 추가"),
+        editingId ? e("button", { onClick: cancelEdit }, "취소") : null
+      ),
+      selectedList.length === 0
+        ? e(EmptyState, { text: "등록된 일정이 없어요. 오늘 하루도 여유롭게 :)" })
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
+            selectedList.map(ev => {
+              return e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", border: ev.id === editingId ? "1px solid #4FA8D8" : "1px solid #D9EAF3", borderRadius: "6px", background: "#fff" } },
+                e(EventBadge, { ev }),
+                e("span", { style: { fontSize: "12px", color: "#6B8CA3", minWidth: "56px" } }, ev.category),
+                ev.time ? e("span", { style: { fontSize: "13px", color: "#6B8CA3", minWidth: "48px" } }, ev.time) : null,
+                e("span", { style: { flex: 1, fontSize: "14px" } }, ev.text),
+                e("button", { onClick: () => startEdit(ev), "aria-label": "수정" }, "수정"),
+                e("button", { onClick: () => removeEvent(selected, ev.id), "aria-label": "삭제" }, "삭제")
+              );
+            })
+          )
+    )
+  );
+}
+
+/* ---------- 주별 보기 탭 (주 단위로 넘기며 목표 체크리스트 작성) ---------- */
+function WeeklyTab({ events, weekGoals, setWeekGoals }) {
+  const today = new Date();
+  const initWeeks = buildWeeks(today.getFullYear(), today.getMonth());
+  const initIndex = initWeeks.findIndex(w => w.includes(today.getDate()));
+  const [wYear, setWYear] = useState(today.getFullYear());
+  const [wMonth, setWMonth] = useState(today.getMonth());
+  const [weekIndex, setWeekIndex] = useState(initIndex >= 0 ? initIndex : 0);
+  const [goalText, setGoalText] = useState("");
+
+  const weeks = buildWeeks(wYear, wMonth);
+  const week = weeks[weekIndex] || weeks[0];
+  const validDays = week.filter(d => d !== null);
+  const rangeLabel = validDays.length ? (wMonth + 1) + "/" + validDays[0] + " ~ " + (wMonth + 1) + "/" + validDays[validDays.length - 1] : "";
+  const weekKey = wYear + "-" + String(wMonth + 1).padStart(2, "0") + "-w" + (weekIndex + 1);
+  const goalList = weekGoals[weekKey] || [];
+
+  function prevWeek() {
+    if (weekIndex === 0) {
+      const py = wMonth === 0 ? wYear - 1 : wYear;
+      const pm = wMonth === 0 ? 11 : wMonth - 1;
+      const pWeeks = buildWeeks(py, pm);
+      setWYear(py); setWMonth(pm); setWeekIndex(pWeeks.length - 1);
+    } else {
+      setWeekIndex(weekIndex - 1);
+    }
+  }
+  function nextWeek() {
+    if (weekIndex === weeks.length - 1) {
+      const ny = wMonth === 11 ? wYear + 1 : wYear;
+      const nm = wMonth === 11 ? 0 : wMonth + 1;
+      setWYear(ny); setWMonth(nm); setWeekIndex(0);
+    } else {
+      setWeekIndex(weekIndex + 1);
+    }
+  }
+  function addGoal() {
+    if (!goalText.trim()) return;
+    setWeekGoals({ ...weekGoals, [weekKey]: [...goalList, { id: Date.now(), text: goalText.trim(), done: false }] });
+    setGoalText("");
+  }
+  function toggleGoal(id) {
+    setWeekGoals({ ...weekGoals, [weekKey]: goalList.map(g => g.id === id ? { ...g, done: !g.done } : g) });
+  }
+  function removeGoal(id) {
+    setWeekGoals({ ...weekGoals, [weekKey]: goalList.filter(g => g.id !== id) });
+  }
+
+  const doneCount = goalList.filter(g => g.done).length;
+
+  return e("div", null,
+    e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" } },
+      e("button", { onClick: prevWeek, "aria-label": "이전 주" }, "‹"),
+      e("div", { style: { textAlign: "center" } },
+        e("div", { style: { fontWeight: 700, fontSize: "17px" } }, wYear + "년 " + (wMonth + 1) + "월 " + (WEEK_ORDINALS[weekIndex] || (weekIndex + 1) + "주")),
+        e("div", { style: { fontSize: "12px", color: "#9FBBCC", marginTop: "2px" } }, rangeLabel)
+      ),
+      e("button", { onClick: nextWeek, "aria-label": "다음 주" }, "›")
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+        week.map((d, di) => {
+          if (d === null) return null;
+          const key = fmt(wYear, wMonth, d);
+          const list = sortedList(events[key] || []);
+          const isToday = key === todayKey();
+          return e("div", { key: di, style: { display: "flex", gap: "10px", alignItems: "flex-start", padding: "6px 0", borderTop: di === 0 ? "none" : "1px solid #E6F2F8" } },
+            e("div", { style: { minWidth: "64px", fontSize: "12px", color: isToday ? "#4FA8D8" : "#6B8CA3", fontWeight: isToday ? 600 : 400 } }, d + "일(" + WEEKDAYS[di] + ")"),
+            list.length === 0
+              ? e("span", { style: { fontSize: "13px", color: "#C3DCE9" } }, "-")
+              : e("div", { style: { display: "flex", flexDirection: "column", gap: "4px", flex: 1 } },
+                  list.map(ev => e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" } },
+                    e(EventBadge, { ev }),
+                    ev.time ? e("span", { style: { color: "#6B8CA3", fontSize: "11px", minWidth: "36px" } }, ev.time) : null,
+                    e("span", null, ev.text)
+                  ))
+                )
+          );
+        })
+      )
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff" } },
+      e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" } },
+        e("p", { style: { fontSize: "13px", color: "#6B8CA3", fontWeight: 600 } }, "이번 주 목표 체크리스트"),
+        goalList.length > 0 ? e("span", { style: { fontSize: "12px", color: "#9FBBCC" } }, doneCount + "/" + goalList.length + " 완료") : null
+      ),
+      goalList.length === 0
+        ? e("p", { style: { color: "#9FBBCC", fontSize: "13px", marginBottom: "10px" } }, "등록된 목표가 없습니다.")
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" } },
+            goalList.map(g => e("div", { key: g.id, style: { display: "flex", alignItems: "center", gap: "8px" } },
+              e("input", {
+                type: "checkbox", checked: g.done, onChange: () => toggleGoal(g.id),
+                style: { width: "16px", height: "16px", padding: 0, border: "1px solid #C3DCE9", borderRadius: "4px", accentColor: "#4FA8D8", flexShrink: 0 }
+              }),
+              e("span", { style: { flex: 1, fontSize: "14px", color: g.done ? "#9FBBCC" : "#33495C", textDecoration: g.done ? "line-through" : "none" } }, g.text),
+              e("button", { onClick: () => removeGoal(g.id), "aria-label": "삭제" }, "삭제")
+            ))
+          ),
+      e("div", { style: { display: "flex", gap: "8px" } },
+        e("input", {
+          type: "text", placeholder: "이번 주 목표 입력", value: goalText,
+          onChange: ev => setGoalText(ev.target.value),
+          onKeyDown: ev => { if (ev.key === "Enter") addGoal(); },
+          style: { flex: 1 }
+        }),
+        e("button", { onClick: addGoal }, "+ 추가")
+      )
+    )
+  );
+}
+
+/* ---------- 일별 입력 탭 (하루씩 넘기며 일정 + 할일 + 일기장 + 깨달음 기록) ---------- */
+function DailyEntryTab({ events, setEvents, memos, setMemos, insights, setInsights, dayTodos, setDayTodos }) {
+  const today = new Date();
+  const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
+  const [category, setCategory] = useState(CATEGORIES[0].key);
+  const [duty, setDuty] = useState(DUTY_TYPES[0].key);
+  const [time, setTime] = useState("");
+  const [text, setText] = useState("");
+  const [todoText, setTodoText] = useState("");
+
+  const key = fmt(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+  const weekdayIdx = cursor.getDay();
+  const weekday = WEEKDAYS[weekdayIdx];
+  const weekdayColor = weekdayIdx === 0 ? "#D64545" : weekdayIdx === 6 ? "#3B6FD6" : "#888";
+  const isToday = key === todayKey();
+  const list = sortedList(events[key] || []);
+  const todoList = dayTodos[key] || [];
+  const todoDone = todoList.filter(t => t.done).length;
+
+  function shiftDay(delta) {
+    const nd = new Date(cursor);
+    nd.setDate(nd.getDate() + delta);
+    setCursor(nd);
+  }
+  function goToday() { setCursor(new Date(today.getFullYear(), today.getMonth(), today.getDate())); }
+
+  function addEvent() {
+    if (category === "듀티") { if (!duty) return; }
+    else if (!text.trim()) return;
+    const dayList = events[key] || [];
+    const newEv = { id: Date.now(), category, time };
+    if (category === "듀티") { newEv.duty = duty; newEv.text = text.trim() || dutyInfo(duty).key; }
+    else { newEv.text = text; }
+    setEvents({ ...events, [key]: [...dayList, newEv] });
+    setText(""); setTime("");
+  }
+  function removeEvent(id) {
+    setEvents({ ...events, [key]: events[key].filter(ev => ev.id !== id) });
+  }
+
+  function addTodo() {
+    if (!todoText.trim()) return;
+    setDayTodos({ ...dayTodos, [key]: [...todoList, { id: Date.now(), text: todoText.trim(), done: false }] });
+    setTodoText("");
+  }
+  function toggleTodo(id) {
+    setDayTodos({ ...dayTodos, [key]: todoList.map(t => t.id === id ? { ...t, done: !t.done } : t) });
+  }
+  function removeTodo(id) {
+    setDayTodos({ ...dayTodos, [key]: todoList.filter(t => t.id !== id) });
+  }
+
+  return e("div", null,
+    e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px" } },
+      e("button", { onClick: () => shiftDay(-1), "aria-label": "전날" }, "‹"),
+      e("div", { style: { textAlign: "center" } },
+        e("div", { style: { fontWeight: 700, fontSize: "18px" } }, cursor.getFullYear() + "년 " + (cursor.getMonth() + 1) + "월 " + cursor.getDate() + "일"),
+        e("div", { style: { fontSize: "12px", color: weekdayColor, marginTop: "2px" } }, weekday + "요일" + (isToday ? " · 오늘" : "")),
+        !isToday ? e("button", { onClick: goToday, style: { marginTop: "6px", fontSize: "11px", padding: "3px 8px" } }, "오늘로") : null
+      ),
+      e("button", { onClick: () => shiftDay(1), "aria-label": "다음날" }, "›")
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "10px", fontWeight: 600 } }, "일정"),
+      list.length === 0
+        ? e(EmptyState, { text: "등록된 일정이 없어요." })
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" } },
+            list.map(ev => e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", padding: "6px 0", borderBottom: "1px solid #EDF7FC" } },
+              e(EventBadge, { ev }),
+              ev.time ? e("span", { style: { color: "#6B8CA3", fontSize: "12px", minWidth: "40px" } }, ev.time) : null,
+              e("span", { style: { flex: 1 } }, ev.text),
+              e("button", { onClick: () => removeEvent(ev.id), "aria-label": "삭제" }, "삭제")
+            ))
+          ),
+      e("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" } },
+        e("select", { value: category, onChange: ev => setCategory(ev.target.value), style: { width: "100px" } },
+          CATEGORIES.map(c => e("option", { key: c.key, value: c.key }, c.key))),
+        category === "듀티" ? e("select", { value: duty, onChange: ev => setDuty(ev.target.value), style: { width: "84px" } },
+          DUTY_TYPES.map(dt => e("option", { key: dt.key, value: dt.key }, dt.key))) : null,
+        e("input", { type: "time", value: time, onChange: ev => setTime(ev.target.value), style: { width: "100px" } }),
+        e("input", {
+          type: "text", placeholder: category === "듀티" ? "메모 (선택)" : "일정 입력", value: text,
+          onChange: ev => setText(ev.target.value),
+          onKeyDown: ev => { if (ev.key === "Enter") addEvent(); },
+          style: { flex: 1, minWidth: "100px" }
+        }),
+        e("button", { onClick: addEvent }, "+")
+      )
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" } },
+        e("p", { style: { fontSize: "13px", color: "#6B8CA3", fontWeight: 600 } }, "오늘의 할일 체크리스트"),
+        todoList.length > 0 ? e("span", { style: { fontSize: "12px", color: "#9FBBCC" } }, todoDone + "/" + todoList.length + " 완료") : null
+      ),
+      todoList.length === 0
+        ? e("p", { style: { color: "#9FBBCC", fontSize: "13px", marginBottom: "10px" } }, "등록된 할일이 없습니다.")
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" } },
+            todoList.map(t => e("div", { key: t.id, style: { display: "flex", alignItems: "center", gap: "8px" } },
+              e("input", {
+                type: "checkbox", checked: t.done, onChange: () => toggleTodo(t.id),
+                style: { width: "16px", height: "16px", padding: 0, border: "1px solid #C3DCE9", borderRadius: "4px", accentColor: "#4FA8D8", flexShrink: 0 }
+              }),
+              e("span", { style: { flex: 1, fontSize: "14px", color: t.done ? "#9FBBCC" : "#33495C", textDecoration: t.done ? "line-through" : "none" } }, t.text),
+              e("button", { onClick: () => removeTodo(t.id), "aria-label": "삭제" }, "삭제")
+            ))
+          ),
+      e("div", { style: { display: "flex", gap: "8px" } },
+        e("input", {
+          type: "text", placeholder: "오늘의 할일 입력", value: todoText,
+          onChange: ev => setTodoText(ev.target.value),
+          onKeyDown: ev => { if (ev.key === "Enter") addTodo(); },
+          style: { flex: 1 }
+        }),
+        e("button", { onClick: addTodo }, "+ 추가")
+      )
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px", fontWeight: 600 } }, "일기장"),
+      e("textarea", {
+        value: memos[key] || "",
+        onChange: ev => setMemos({ ...memos, [key]: ev.target.value }),
+        placeholder: "오늘 하루를 기록해보세요...",
+        style: { width: "100%", minHeight: "160px", padding: "10px 12px", border: "1px solid #CFE3EE", borderRadius: "8px", fontFamily: "inherit", fontSize: "14px", lineHeight: "1.6", resize: "vertical" }
+      })
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px", fontWeight: 600 } }, "오늘의 깨달음"),
+      e("textarea", {
+        value: insights[key] || "",
+        onChange: ev => setInsights({ ...insights, [key]: ev.target.value }),
+        placeholder: "오늘 느낀 점이나 배운 점을 적어보세요...",
+        style: { width: "100%", minHeight: "120px", padding: "10px 12px", border: "1px solid #CFE3EE", borderRadius: "8px", fontFamily: "inherit", fontSize: "14px", lineHeight: "1.6", resize: "vertical" }
+      })
+    )
+  );
+}
+
+/* ---------- 듀티 현황 탭 ---------- */
+const WORK_DUTY_KEYS = ["D", "E", "N", "중간번"];
+const REST_DUTY_KEYS = ["off", "휴가", "생휴", "수면"];
+
+function DutyCountTab({ events, year, month, setYear, setMonth }) {
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const dutyCounts = {};
+  DUTY_TYPES.forEach(dt => dutyCounts[dt.key] = 0);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = fmt(year, month, d);
+    (events[key] || []).forEach(ev => { if (ev.category === "듀티" && ev.duty) dutyCounts[ev.duty]++; });
+  }
+  const totalDuty = DUTY_TYPES.reduce((sum, dt) => sum + dutyCounts[dt.key], 0);
+  const workTotal = WORK_DUTY_KEYS.reduce((sum, k) => sum + dutyCounts[k], 0);
+  const restTotal = REST_DUTY_KEYS.reduce((sum, k) => sum + dutyCounts[k], 0);
+
+  return e("div", null,
+    e(MonthNav, { year, month, setYear, setMonth, suffix: "듀티 현황" }),
+    e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "12px" } }, "총 " + totalDuty + "일 입력됨"),
+    e("div", { style: { display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "10px", marginBottom: "16px" } },
+      e("div", { style: { background: "#FFF6EA", border: "1px solid #F0D9B5", borderRadius: "8px", padding: "14px", textAlign: "center" } },
+        e("div", { style: { fontSize: "13px", fontWeight: 600, color: "#8A5A12", marginBottom: "4px" } }, "일하는날 (D·E·N·중간번)"),
+        e("div", { style: { fontSize: "26px", fontWeight: 700, color: "#8A5A12" } }, workTotal + "일")
+      ),
+      e("div", { style: { background: "#EAF3FC", border: "1px solid #BBD9F2", borderRadius: "8px", padding: "14px", textAlign: "center" } },
+        e("div", { style: { fontSize: "13px", fontWeight: 600, color: SKY.text, marginBottom: "4px" } }, "쉬는날 (off·휴가·생휴·수면)"),
+        e("div", { style: { fontSize: "26px", fontWeight: 700, color: SKY.text } }, restTotal + "일")
+      )
+    ),
+    e("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(72px, 1fr))", gap: "10px" } },
+      DUTY_TYPES.map(dt => e("div", { key: dt.key, style: { background: "#fff", border: "1px solid #D9EAF3", borderRadius: "8px", padding: "12px", textAlign: "center" } },
+        e("div", { style: { display: "inline-block", fontSize: "12px", fontWeight: 600, borderRadius: "4px", padding: "2px 8px", marginBottom: "6px", background: dt.bg, color: dt.text } }, dt.label),
+        e("div", { style: { fontSize: "22px", fontWeight: 600 } }, dutyCounts[dt.key])
+      ))
+    )
+  );
+}
+
+/* ---------- 백업 탭 (내보내기/가져오기) ---------- */
+function BackupTab({ events, setEvents, memos, setMemos, insights, setInsights, dayTodos, setDayTodos, weekGoals, setWeekGoals, ranges, setRanges }) {
+  const fileInputRef = useRef(null);
+  const [message, setMessage] = useState("");
+
+  function handleExport() {
+    const payload = {
+      app: "schedule-app-backup", version: 1, exportedAt: new Date().toISOString(),
+      events, memos, insights, dayTodos, weekGoals, ranges
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "일정관리-백업-" + todayKey() + ".json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setMessage("백업 파일을 다운로드했습니다. iCloud Drive 폴더(이 앱이 있는 위치)에 저장하면 자동으로 iCloud에 동기화됩니다.");
+  }
+
+  function handleImportClick() {
+    if (fileInputRef.current) fileInputRef.current.click();
+  }
+
+  function handleFileChange(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data || typeof data !== "object") throw new Error("invalid backup file");
+        const ok = window.confirm("현재 기기의 일정·메모·할일 데이터를 백업 파일 내용으로 덮어씁니다. 계속할까요?");
+        if (!ok) return;
+        setEvents(data.events || {});
+        setMemos(data.memos || {});
+        setInsights(data.insights || {});
+        setDayTodos(data.dayTodos || {});
+        setWeekGoals(data.weekGoals || {});
+        setRanges(data.ranges || []);
+        setMessage("백업 파일을 불러왔습니다.");
+      } catch (err) {
+        console.error("백업 불러오기 실패:", err);
+        setMessage("파일을 읽지 못했습니다. 올바른 백업(.json) 파일인지 확인해주세요.");
+      }
+    };
+    reader.readAsText(file);
+    ev.target.value = "";
+  }
+
+  return e("div", null,
+    e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "16px" } }, "모든 일정·메모·할일·목표 데이터를 파일로 저장하거나 복원할 수 있습니다."),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "14px", fontWeight: 600, marginBottom: "10px" } }, "내보내기"),
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "10px" } }, "모든 데이터를 하나의 .json 파일로 다운로드합니다."),
+      e("button", { onClick: handleExport }, "백업 파일 다운로드")
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "14px", fontWeight: 600, marginBottom: "10px" } }, "가져오기"),
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "10px" } }, "백업 파일을 선택하면 현재 데이터를 덮어씁니다."),
+      e("button", { onClick: handleImportClick }, "백업 파일 선택"),
+      e("input", { type: "file", accept: ".json,application/json", ref: fileInputRef, onChange: handleFileChange, style: { display: "none" } })
+    ),
+    message ? e("p", { style: { fontSize: "13px", color: "#4FA8D8", marginBottom: "16px" } }, message) : null,
+    e("div", { style: { background: "#EAF3FC", border: "1px solid #BBD9F2", borderRadius: "8px", padding: "14px" } },
+      e("p", { style: { fontSize: "13px", fontWeight: 600, color: SKY.text, marginBottom: "6px" } }, "iCloud에 저장하고 싶다면"),
+      e("p", { style: { fontSize: "12px", color: SKY.text, lineHeight: "1.6" } },
+        "브라우저 자체 저장소는 iCloud와 자동으로 연결되지 않습니다. 대신 위 \"백업 파일 다운로드\"로 받은 .json 파일을 이 앱(index.html)이 들어있는 iCloud Drive 폴더 안에 옮겨두면, 그 폴더가 iCloud를 통해 다른 기기와 자동으로 동기화됩니다. 다른 기기에서는 그 백업 파일을 \"가져오기\"로 불러오면 됩니다."
+      )
+    )
+  );
+}
+
+/* ---------- 다시보기 탭 (연도 → 월 → 일 순으로 클릭해 지난 기록 조회) ---------- */
+function pickBtnStyle(active, hasData) {
+  return {
+    display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "4px",
+    padding: "16px 8px", borderRadius: "8px",
+    border: active ? "2px solid #4FA8D8" : "1px solid #D9EAF3",
+    background: active ? "#E3F4FC" : "#fff",
+    fontSize: "14px", fontWeight: active ? 600 : 400
+  };
+}
+function DataDot() {
+  return e("span", { style: { width: "5px", height: "5px", borderRadius: "50%", background: "#4FA8D8" } });
+}
+
+function ReviewTab({ events, memos, insights, dayTodos, ranges }) {
+  const today = new Date();
+  const [level, setLevel] = useState("year");
+  const [selYear, setSelYear] = useState(null);
+  const [selMonth, setSelMonth] = useState(null);
+  const [selDay, setSelDay] = useState(null);
+  const [yearBase, setYearBase] = useState(today.getFullYear() - 5);
+
+  function hasDataForDate(key) {
+    return (events[key] && events[key].length > 0)
+      || !!(memos[key] && memos[key].trim())
+      || !!(insights[key] && insights[key].trim())
+      || (dayTodos[key] && dayTodos[key].length > 0)
+      || ranges.some(r => r.start <= key && key <= r.end);
+  }
+  function hasDataForMonth(y, m) {
+    const days = new Date(y, m + 1, 0).getDate();
+    for (let d = 1; d <= days; d++) {
+      if (hasDataForDate(fmt(y, m, d))) return true;
+    }
+    return false;
+  }
+  function hasDataForYear(y) {
+    for (let m = 0; m < 12; m++) if (hasDataForMonth(y, m)) return true;
+    return false;
+  }
+
+  function pickYear(y) { setSelYear(y); setSelMonth(null); setSelDay(null); setLevel("month"); }
+  function pickMonth(m) { setSelMonth(m); setSelDay(null); setLevel("day"); }
+  function pickDay(d) { setSelDay(d); setLevel("detail"); }
+
+  const breadcrumb = e("div", { style: { display: "flex", alignItems: "center", gap: "6px", marginBottom: "16px", flexWrap: "wrap", fontSize: "13px" } },
+    e("button", { onClick: () => setLevel("year"), style: { fontWeight: level === "year" ? 600 : 400, color: level === "year" ? "#4FA8D8" : "#33495C" } }, "연도"),
+    selYear !== null ? e("span", { style: { color: "#C3DCE9" } }, "›") : null,
+    selYear !== null ? e("button", { onClick: () => setLevel("month"), style: { fontWeight: level === "month" ? 600 : 400, color: level === "month" ? "#4FA8D8" : "#33495C" } }, selYear + "년") : null,
+    selMonth !== null ? e("span", { style: { color: "#C3DCE9" } }, "›") : null,
+    selMonth !== null ? e("button", { onClick: () => setLevel("day"), style: { fontWeight: level === "day" ? 600 : 400, color: level === "day" ? "#4FA8D8" : "#33495C" } }, (selMonth + 1) + "월") : null,
+    selDay !== null && level === "detail" ? e("span", { style: { color: "#C3DCE9" } }, "›") : null,
+    selDay !== null && level === "detail" ? e("span", { style: { fontWeight: 600, color: "#4FA8D8" } }, selDay + "일") : null
+  );
+
+  if (level === "year") {
+    const years = Array.from({ length: 12 }, (_, i) => yearBase + i);
+    return e("div", null,
+      breadcrumb,
+      e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" } },
+        e("button", { onClick: () => setYearBase(yearBase - 12), "aria-label": "이전 연도 목록" }, "‹"),
+        e("span", { style: { fontWeight: 600, fontSize: "14px", color: "#9FBBCC" } }, years[0] + " ~ " + years[years.length - 1]),
+        e("button", { onClick: () => setYearBase(yearBase + 12), "aria-label": "다음 연도 목록" }, "›")
+      ),
+      e("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" } },
+        years.map(y => e("button", { key: y, onClick: () => pickYear(y), style: pickBtnStyle(y === today.getFullYear(), false) },
+          e("span", null, y + "년"),
+          hasDataForYear(y) ? e(DataDot, null) : null
+        ))
+      )
+    );
+  }
+
+  if (level === "month") {
+    return e("div", null,
+      breadcrumb,
+      e("div", { style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" } },
+        Array.from({ length: 12 }, (_, i) => i).map(m => e("button", {
+          key: m, onClick: () => pickMonth(m),
+          style: pickBtnStyle(selYear === today.getFullYear() && m === today.getMonth(), false)
+        },
+          e("span", null, (m + 1) + "월"),
+          hasDataForMonth(selYear, m) ? e(DataDot, null) : null
+        ))
+      )
+    );
+  }
+
+  if (level === "day") {
+    const weeks = buildWeeks(selYear, selMonth);
+    const cells = weeks.flat();
+    const MAX_PREVIEW = 3;
+    return e("div", null,
+      breadcrumb,
+      e("div", { style: { display: "flex", gap: "12px", marginBottom: "12px", flexWrap: "wrap" } },
+        CATEGORIES.map(c => e("div", { key: c.key, style: { display: "flex", alignItems: "center", gap: "4px", fontSize: "12px", color: "#6B8CA3" } },
+          e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: c.dot, display: "inline-block" } }),
+          c.key
+        ))
+      ),
+      e("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "4px", marginBottom: "4px" } },
+        WEEKDAYS.map(w => e("div", { key: w, style: { textAlign: "center", fontSize: "12px", color: "#9FBBCC", padding: "4px 0" } }, w))
+      ),
+      e("div", { style: { display: "grid", gridTemplateColumns: "repeat(7, minmax(0,1fr))", gap: "4px" } },
+        cells.map((d, idx) => {
+          if (d === null) return e("div", { key: idx });
+          const key = fmt(selYear, selMonth, d);
+          const list = sortedList(events[key] || []);
+          const dutyEvent = list.find(ev => ev.category === "듀티" && ev.duty);
+          const otherList = list.filter(ev => ev !== dutyEvent);
+          const dayRanges = ranges.filter(r => r.start <= key && key <= r.end);
+          const isToday = key === todayKey();
+          return e("button", {
+            key: idx,
+            onClick: () => pickDay(d),
+            style: {
+              minHeight: "72px", display: "flex", flexDirection: "column",
+              alignItems: "flex-start", justifyContent: "flex-start", gap: "2px",
+              borderRadius: "6px",
+              border: isToday ? "2px solid #4FA8D8" : "1px solid #D9EAF3",
+              background: "#fff",
+              padding: "4px", overflow: "hidden"
+            }
+          },
+            e("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%" } },
+              e("span", { style: { fontSize: "12px", fontWeight: isToday ? 600 : 400 } }, d),
+              dutyEvent ? e("span", {
+                style: { fontSize: "10px", fontWeight: 600, borderRadius: "3px", padding: "1px 4px", background: dutyInfo(dutyEvent.duty).bg, color: dutyInfo(dutyEvent.duty).text }
+              }, dutyInfo(dutyEvent.duty).label) : null
+            ),
+            dayRanges.map(r => {
+              const info = catInfo(r.category);
+              const isStart = r.start === key;
+              return e("div", {
+                key: "r" + r.id,
+                style: {
+                  height: "12px", borderRadius: "3px", width: "100%", marginTop: "1px",
+                  display: "flex", alignItems: "center", overflow: "hidden",
+                  background: hexToRgba(info.dot, 0.3)
+                }
+              },
+                isStart ? e("span", { style: { fontSize: "9px", color: "#33495C", marginLeft: "3px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, r.text) : null
+              );
+            }),
+            otherList.slice(0, MAX_PREVIEW).map(ev => {
+              const info = catInfo(ev.category);
+              return e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "3px", fontSize: "11px", color: "#4F7B98", width: "100%", whiteSpace: "nowrap", overflow: "hidden" } },
+                e("span", { style: { width: "6px", height: "6px", borderRadius: "50%", background: info.dot, flexShrink: 0 } }),
+                e("span", { style: { overflow: "hidden", textOverflow: "ellipsis" } }, (ev.time ? ev.time + " " : "") + ev.text)
+              );
+            }),
+            otherList.length > MAX_PREVIEW ? e("span", { style: { fontSize: "11px", color: "#9FBBCC" } }, "+" + (otherList.length - MAX_PREVIEW)) : null
+          );
+        })
+      )
+    );
+  }
+
+  const key = fmt(selYear, selMonth, selDay);
+  const weekdayIdx = new Date(selYear, selMonth, selDay).getDay();
+  const list = sortedList(events[key] || []);
+  const dutyEvent = list.find(ev => ev.category === "듀티" && ev.duty);
+  const otherList = list.filter(ev => ev !== dutyEvent);
+  const dayRanges = ranges.filter(r => r.start <= key && key <= r.end);
+  const todoList = dayTodos[key] || [];
+  const diary = memos[key] || "";
+  const insight = insights[key] || "";
+
+  return e("div", null,
+    breadcrumb,
+    e("div", { style: { marginBottom: "16px" } },
+      e("div", { style: { fontWeight: 700, fontSize: "17px" } }, selYear + "년 " + (selMonth + 1) + "월 " + selDay + "일"),
+      e("div", { style: { fontSize: "12px", color: "#9FBBCC", marginTop: "2px" } }, WEEKDAYS[weekdayIdx] + "요일" + (key === todayKey() ? " · 오늘" : ""))
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "10px", fontWeight: 600 } }, "일정"),
+      (otherList.length === 0 && !dutyEvent && dayRanges.length === 0)
+        ? e(EmptyState, { text: "기록된 일정이 없어요." })
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+            dutyEvent ? e("div", { style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" } }, e(EventBadge, { ev: dutyEvent }), e("span", null, dutyEvent.text)) : null,
+            otherList.map(ev => e("div", { key: ev.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" } },
+              e(EventBadge, { ev }),
+              ev.time ? e("span", { style: { color: "#6B8CA3", fontSize: "12px", minWidth: "40px" } }, ev.time) : null,
+              e("span", null, ev.text)
+            )),
+            dayRanges.map(r => {
+              const info = catInfo(r.category);
+              return e("div", { key: "r" + r.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" } },
+                e("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: info.dot, flexShrink: 0 } }),
+                e("span", null, r.text + " (" + r.start + " ~ " + r.end + ")")
+              );
+            })
+          )
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "10px", fontWeight: 600 } }, "할일 체크리스트"),
+      todoList.length === 0
+        ? e("p", { style: { color: "#9FBBCC", fontSize: "13px" } }, "기록된 할일이 없습니다.")
+        : e("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } },
+            todoList.map(t => e("div", { key: t.id, style: { display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" } },
+              e("span", { style: { fontSize: "13px" } }, t.done ? "☑" : "☐"),
+              e("span", { style: { color: t.done ? "#9FBBCC" : "#33495C", textDecoration: t.done ? "line-through" : "none" } }, t.text)
+            ))
+          )
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff", marginBottom: "16px" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px", fontWeight: 600 } }, "일기장"),
+      diary ? e("p", { style: { fontSize: "14px", lineHeight: "1.6", whiteSpace: "pre-wrap" } }, diary) : e("p", { style: { color: "#9FBBCC", fontSize: "13px" } }, "기록이 없습니다.")
+    ),
+    e("div", { style: { border: "1px solid #D9EAF3", borderRadius: "10px", padding: "14px 16px", background: "#fff" } },
+      e("p", { style: { fontSize: "13px", color: "#6B8CA3", marginBottom: "8px", fontWeight: 600 } }, "오늘의 깨달음"),
+      insight ? e("p", { style: { fontSize: "14px", lineHeight: "1.6", whiteSpace: "pre-wrap" } }, insight) : e("p", { style: { color: "#9FBBCC", fontSize: "13px" } }, "기록이 없습니다.")
+    )
+  );
+}
+
+/* ---------- 최상위 앱 (탭 전환) ---------- */
+const TABS = [
+  { key: "calendar", label: "달력" },
+  { key: "weekly", label: "주별 보기" },
+  { key: "daily", label: "일별 입력" },
+  { key: "duty", label: "듀티 현황" },
+  { key: "review", label: "다시보기" },
+  { key: "backup", label: "백업" }
+];
+
+function App() {
+  const today = new Date();
+  const [events, setEventsState] = useState(loadEvents);
+  const [memos, setMemosState] = useState(loadMemos);
+  const [insights, setInsightsState] = useState(loadInsights);
+  const [dayTodos, setDayTodosState] = useState(loadDayTodos);
+  const [weekGoals, setWeekGoalsState] = useState(loadWeekGoals);
+  const [ranges, setRangesState] = useState(loadRanges);
+  const [tab, setTab] = useState("calendar");
+  const [year, setYear] = useState(today.getFullYear());
+  const [month, setMonth] = useState(today.getMonth());
+
+  function setEvents(next) {
+    setEventsState(next);
+    saveEvents(next);
+  }
+  function setMemos(next) {
+    setMemosState(next);
+    saveMemos(next);
+  }
+  function setInsights(next) {
+    setInsightsState(next);
+    saveInsights(next);
+  }
+  function setDayTodos(next) {
+    setDayTodosState(next);
+    saveDayTodos(next);
+  }
+  function setWeekGoals(next) {
+    setWeekGoalsState(next);
+    saveWeekGoals(next);
+  }
+  function setRanges(next) {
+    setRangesState(next);
+    saveRanges(next);
+  }
+
+  const commonProps = { events, setEvents, memos, setMemos, insights, setInsights, dayTodos, setDayTodos, weekGoals, setWeekGoals, ranges, setRanges, year, month, setYear, setMonth };
+
+  return e("div", null,
+    e("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" } },
+      e(DogMascot, { size: 44 }),
+      e("div", null,
+        e("div", { style: { fontWeight: 700, fontSize: "18px", color: "#33495C" } }, "흰둥이 다이어리"),
+        e("div", { style: { fontSize: "12px", color: "#9FBBCC" } }, "오늘도 여유롭게, 하루 기록")
+      )
+    ),
+    e("div", { style: { display: "flex", gap: "8px", marginBottom: "20px", borderBottom: "1px solid #D9EAF3", flexWrap: "wrap" } },
+      TABS.map(t => e("button", {
+        key: t.key,
+        onClick: () => setTab(t.key),
+        style: {
+          border: "none", borderBottom: tab === t.key ? "2px solid #4FA8D8" : "2px solid transparent",
+          borderRadius: 0, background: "transparent", padding: "8px 4px", fontWeight: tab === t.key ? 600 : 400
+        }
+      }, t.label))
+    ),
+    tab === "calendar" ? e(CalendarTab, commonProps)
+      : tab === "weekly" ? e(WeeklyTab, commonProps)
+      : tab === "daily" ? e(DailyEntryTab, commonProps)
+      : tab === "duty" ? e(DutyCountTab, commonProps)
+      : tab === "review" ? e(ReviewTab, commonProps)
+      : e(BackupTab, commonProps)
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(e(App));
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch((err) => console.error("서비스워커 등록 실패:", err));
+  });
+}
+</script>
+</body>
+</html>
